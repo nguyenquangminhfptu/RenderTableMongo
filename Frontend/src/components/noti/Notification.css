@@ -1,0 +1,143 @@
+/* d:\F\FALL25\SWP391\LuxDine\table-render\frontend\src\components\Notification\Notification.css */
+
+.notification {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  min-width: 300px;
+  max-width: 500px;
+  animation: slideIn 0.3s ease-out;
+  background: white;
+  border-left: 4px solid;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.notification-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notification-message {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #37352f;
+}
+
+.notification-close {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9b9a97;
+  transition: color 0.2s;
+}
+
+.notification-close:hover {
+  color: #37352f;
+}
+
+.notification-success {
+  border-left-color: #0f7b6c;
+}
+
+.notification-success .notification-icon {
+  color: #0f7b6c;
+}
+
+.notification-error {
+  border-left-color: #eb5757;
+}
+
+.notification-error .notification-icon {
+  color: #eb5757;
+}
+
+.notification-warning {
+  border-left-color: #f2994a;
+}
+
+.notification-warning .notification-icon {
+  color: #f2994a;
+}
+
+.notification-info {
+  border-left-color: #2f80ed;
+}
+
+.notification-info .notification-icon {
+  color: #2f80ed;
+}
+
+.notification-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.notification-container > * {
+  pointer-events: all;
+}
+
+/* Thêm vào cuối file Notification.css */
+
+.notification-success {
+  border-left-color: #a5dc86;
+  background: white;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.16), 0 3px 6px rgba(0, 0, 0, 0.23);
+}
+
+.notification-success .notification-icon {
+  color: white;
+  background: #a5dc86;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notification-success .notification-icon svg {
+  animation: successPop 0.3s ease-out;
+}
+
+@keyframes successPop {
+  0% {
+    transform: scale(0);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.notification-success .notification-close {
+  display: none; 
+}

@@ -53,6 +53,38 @@ public class CollectionController {
     }
 
     /**
+     * Tạo collection rỗng (bảng mới không có document)
+     */
+    @PostMapping("/{collectionName}/init")
+    public ResponseEntity<ApiResponse<String>> initCollection(
+            @PathVariable String collectionName) {
+        crudService.initializeCollection(collectionName);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Collection created: " + collectionName));
+    }
+
+    /**
+     * Rename collection
+     */
+    @PutMapping("/{collectionName}/rename/{newName}")
+    public ResponseEntity<ApiResponse<String>> renameCollection(
+            @PathVariable String collectionName,
+            @PathVariable String newName) {
+        crudService.renameCollection(collectionName, newName);
+        return ResponseEntity.ok(ApiResponse.success("Collection renamed to: " + newName));
+    }
+
+    /**
+     * Xóa collection
+     */
+    @DeleteMapping("/{collectionName}/drop")
+    public ResponseEntity<ApiResponse<Boolean>> deleteCollection(
+            @PathVariable String collectionName) {
+        crudService.deleteCollection(collectionName);
+        return ResponseEntity.ok(ApiResponse.success(true));
+    }
+
+    /**
      * Tạo document mới (single)
      */
     @PostMapping("/{collectionName}")
@@ -137,14 +169,15 @@ public class CollectionController {
      * Thêm field mới
      */
     @PostMapping("/{collectionName}/fields/{fieldName}")
-    public ResponseEntity<ApiResponse<Long>> addField(
+    public ResponseEntity<ApiResponse<String>> addField(
             @PathVariable String collectionName,
             @PathVariable String fieldName,
-            @RequestParam(required = false) Object defaultValue) {
-        long modified = crudService.addFieldToAllDocuments(collectionName, fieldName, defaultValue);
-        return ResponseEntity.ok(ApiResponse.success(modified));
+            @RequestBody(required = false) Map<String, Object> body) {
+        Object defaultValue = body != null ? body.getOrDefault("defaultValue", "") : "";
+        crudService.addFieldToAllDocuments(collectionName, fieldName, defaultValue);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("Field '" + fieldName + "' added successfully"));
     }
-
     /**
      * Xóa field
      */
@@ -154,5 +187,27 @@ public class CollectionController {
             @PathVariable String fieldName) {
         long modified = crudService.removeFieldFromAllDocuments(collectionName, fieldName);
         return ResponseEntity.ok(ApiResponse.success(modified));
+    }
+
+    @PostMapping("/{collectionName}/import/json")
+public ResponseEntity<ApiResponse<String>> importJson(
+        @PathVariable String collectionName,
+        @RequestBody Object body) {
+
+    // body có thể là List<Map> hoặc Map (1 document)
+    long count = crudService.importJson(collectionName, body);
+    return ResponseEntity.ok(ApiResponse.success("Imported " + count + " records"));
+}
+
+    /**
+     * Import từ text thô (CSV hoặc TSV)
+     */
+    @PostMapping("/{collectionName}/import/text")
+    public ResponseEntity<ApiResponse<String>> importText(
+            @PathVariable String collectionName,
+            @RequestBody String text) {
+
+        long count = crudService.importText(collectionName, text);
+        return ResponseEntity.ok(ApiResponse.success("Imported " + count + " records"));
     }
 }

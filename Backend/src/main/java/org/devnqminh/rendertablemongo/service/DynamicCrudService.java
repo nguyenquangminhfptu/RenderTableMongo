@@ -13,8 +13,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j // Tạo logger: log.info(), log.error()...
@@ -23,17 +22,18 @@ import java.util.stream.Collectors;
 public class DynamicCrudService {
 
     private final MongoTemplate mongoTemplate;
+    private final SchemaService schemaService;
 
     /**
      * Lấy tất cả documents từ collection với pagination
      */
     public List<Map<String, Object>> findAll(String collectionName, Integer page, Integer size) {
         Query query = new Query();
+        query.addCriteria(Criteria.where("_schema").ne(true));
 
-        // ADD THIS:
         if (size == null || size <= 0) size = 10;
         if (page == null || page < 0) page = 0;
-        if (size > 100) size = 100;  // Max limit
+        if (size > 100) size = 100;
 
         query.skip((long) page * size).limit(size);
 
@@ -47,7 +47,8 @@ public class DynamicCrudService {
      * Đếm tổng số documents
      */
     public long count(String collectionName) {
-        return mongoTemplate.count(new Query(), collectionName);
+        Query query = new Query(Criteria.where("_schema").ne(true));
+        return mongoTemplate.count(query, collectionName);
     }
 
     /**
@@ -62,6 +63,54 @@ public class DynamicCrudService {
         }
 
         return convertDocumentToMap(document);
+    }
+
+    /**
+     * Khởi tạo collection rỗng
+     */
+    public void initializeCollection(String collectionName) {
+        // MongoDB sẽ tự tạo collection khi insert document đầu tiên
+        // Để tạo collection ngay, ta insert 1 document rồi xóa nó
+        Document tempDoc = new Document("_temp", true);
+        tempDoc.put("createdAt", LocalDateTime.now());
+        tempDoc.put("updatedAt", LocalDateTime.now());
+        
+        Document saved = mongoTemplate.insert(tempDoc, collectionName);
+        mongoTemplate.remove(new Query(Criteria.where("_id").is(saved.getObjectId("_id"))), collectionName);
+        
+        log.info("Initialized empty collection: {}", collectionName);
+    }
+
+    /**
+     * Rename collection
+     */
+    public void renameCollection(String oldName, String newName) {
+        try {
+            // Lấy tất cả documents từ collection cũ
+            List<Document> documents = mongoTemplate.find(
+                new Query(), 
+                Document.class, 
+                oldName
+            );
+            
+            // Insert vào collection mới
+            if (!documents.isEmpty()) {
+                mongoTemplate.insert(documents, newName);
+            } else {
+                // Nếu collection rỗng, tạo document tạm để tạo collection
+                Document tempDoc = new Document("_temp", true);
+                mongoTemplate.insert(tempDoc, newName);
+                mongoTemplate.remove(new Query(Criteria.where("_temp").is(true)), newName);
+            }
+            
+            // Xóa collection cũ
+            mongoTemplate.dropCollection(oldName);
+            
+            log.info("Renamed collection from {} to {}", oldName, newName);
+        } catch (Exception e) {
+            log.error("Error renaming collection", e);
+            throw new RuntimeException("Failed to rename collection: " + e.getMessage());
+        }
     }
 
     /**
@@ -82,6 +131,36 @@ public class DynamicCrudService {
         return convertDocumentToMap(saved);
     }
 
+    
+    
+    private void upsertSchemaField(String collectionName, String fieldName, String fieldType, boolean remove) {
+        Query schemaQuery = new Query(Criteria.where("_schema").is(true));
+
+        Document schemaDoc = mongoTemplate.findOne(schemaQuery, Document.class, collectionName);
+        Map<String, String> fields = new HashMap<>();
+        if (schemaDoc != null && schemaDoc.get("fields") instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, String> existing = (Map<String, String>) schemaDoc.get("fields");
+            fields.putAll(existing);
+        }
+
+        if (remove) {
+            fields.remove(fieldName);
+        } else {
+            fields.put(fieldName, fieldType != null ? fieldType : "UNKNOWN");
+        }
+
+        Document newSchemaDoc = new Document();
+        newSchemaDoc.put("_schema", true);
+        newSchemaDoc.put("fields", fields);
+
+        if (schemaDoc == null) {
+            mongoTemplate.insert(newSchemaDoc, collectionName);
+        } else {
+            Update update = new Update().set("_schema", true).set("fields", fields);
+            mongoTemplate.updateFirst(schemaQuery, update, collectionName);
+        }
+    }
     /**
      * Tạo nhiều documents cùng lúc (bulk insert)
      */
@@ -130,14 +209,37 @@ public class DynamicCrudService {
         return update(collectionName, id, data);
     }
 
+
+    /**
+     * Xóa collection
+     */
+    public void deleteCollection(String collectionName) {
+        try {
+            mongoTemplate.dropCollection(collectionName);
+            log.info("Deleted collection: {}", collectionName);
+        } catch (Exception e) {
+            log.error("Error deleting collection", e);
+            throw new RuntimeException("Failed to delete collection: " + e.getMessage());
+        }
+    }
+
+
     /**
      * Xóa document (hard delete)
      */
     public boolean delete(String collectionName, String id) {
-        Query query = new Query(Criteria.where("_id").is(new ObjectId(id)));
-        DeleteResult result = mongoTemplate.remove(query, collectionName);
+        if (id == null || id.isBlank()) {
+            throw new RuntimeException("Invalid id: " + id);
+        }
 
-        log.info("Deleted document from collection: {} with id: {}", collectionName, id);
+        Query query;
+        if (ObjectId.isValid(id)) {
+            query = new Query(Criteria.where("_id").is(new ObjectId(id)));
+        } else {
+            query = new Query(Criteria.where("_id").is(id)); 
+        }
+
+        DeleteResult result = mongoTemplate.remove(query, collectionName);
         return result.getDeletedCount() > 0;
     }
 
@@ -164,12 +266,14 @@ public class DynamicCrudService {
      * Thêm field mới vào collection (cập nhật tất cả documents)
      */
     public long addFieldToAllDocuments(String collectionName, String fieldName, Object defaultValue) {
-        Query query = new Query(Criteria.where(fieldName).exists(false));
+         // Nếu collection rỗng, vẫn update schema doc
+        Query query = new Query(Criteria.where(fieldName).exists(false).and("_schema").ne(true));
         Update update = new Update().set(fieldName, defaultValue);
 
         UpdateResult result = mongoTemplate.updateMulti(query, update, collectionName);
-        log.info("Added field '{}' to {} documents in collection: {}",
-                fieldName, result.getModifiedCount(), collectionName);
+
+        // Lưu schema vào schema doc trong cùng collection
+        upsertSchemaField(collectionName, fieldName, "UNKNOWN", false);
 
         return result.getModifiedCount();
     }
@@ -178,12 +282,13 @@ public class DynamicCrudService {
      * Xóa field khỏi collection
      */
     public long removeFieldFromAllDocuments(String collectionName, String fieldName) {
-        Query query = new Query(Criteria.where(fieldName).exists(true));
+        Query query = new Query(Criteria.where(fieldName).exists(true).and("_schema").ne(true));
         Update update = new Update().unset(fieldName);
 
         UpdateResult result = mongoTemplate.updateMulti(query, update, collectionName);
-        log.info("Removed field '{}' from {} documents in collection: {}",
-                fieldName, result.getModifiedCount(), collectionName);
+
+        // Xóa field trong schema doc
+        upsertSchemaField(collectionName, fieldName, null, true);
 
         return result.getModifiedCount();
     }
@@ -221,12 +326,54 @@ public class DynamicCrudService {
      * Convert Document sang Map
      */
     private Map<String, Object> convertDocumentToMap(Document document) {
-        return document.entrySet().stream()
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        entry -> entry.getValue() instanceof ObjectId
-                                ? entry.getValue().toString()
-                                : entry.getValue()
-                ));
+    return document.entrySet().stream()
+            .filter(entry -> entry.getValue() != null)
+            .collect(Collectors.toMap(
+                    Map.Entry::getKey,
+                    entry -> entry.getValue() instanceof ObjectId
+                            ? entry.getValue().toString()
+                            : entry.getValue()
+            ));
+    }
+
+        
+    public long importJson(String collectionName, Object body) {
+        if (body instanceof List) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> list = (List<Map<String, Object>>) body;
+            createMany(collectionName, list);
+            return list.size();
+        } else if (body instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> one = (Map<String, Object>) body;
+            create(collectionName, one);
+            return 1;
+        }
+        throw new RuntimeException("Invalid JSON format");
+    }
+        
+    public long importText(String collectionName, String text) {
+        // Mặc định CSV: dòng 1 là header
+        String[] lines = text.split("\\r?\\n");
+        if (lines.length < 2) return 0;
+
+        String[] headers = lines[0].split(",");
+        List<Map<String, Object>> rows = new ArrayList<>();
+
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+
+            String[] values = line.split(",");
+            Map<String, Object> row = new HashMap<>();
+            for (int j = 0; j < headers.length; j++) {
+                String key = headers[j].trim();
+                String val = j < values.length ? values[j].trim() : "";
+                row.put(key, val);
+            }
+            rows.add(row);
+        }
+        createMany(collectionName, rows);
+        return rows.size();
     }
 }

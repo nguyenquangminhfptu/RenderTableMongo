@@ -1,0 +1,116 @@
+/* d:\F\FALL25\SWP391\LuxDine\table-render\frontend\src\components\noti\ConfirmDialog.css */
+
+.swal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  animation: swalFadeIn 0.1s ease-out;
+}
+
+@keyframes swalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.swal-dialog {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  max-width: 500px;
+  width: 90%;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+  animation: swalSlideDown 0.3s ease-out;
+  text-align: center;
+}
+
+@keyframes swalSlideDown {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.swal-icon {
+  display: flex;
+  justify-content: center;
+  margin: 20px 0 30px 0;
+}
+
+.swal-title {
+  font-size: 28px;
+  font-weight: 600;
+  color: #595959;
+  margin: 0 0 10px 0;
+  line-height: 1.2;
+}
+
+.swal-text {
+  font-size: 16px;
+  color: #545454;
+  margin: 0 0 30px 0;
+  line-height: 1.5;
+}
+
+.swal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-direction: row-reverse;
+}
+
+.swal-btn {
+  padding: 10px 32px;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.1s;
+  border: none;
+  min-width: 100px;
+  box-shadow: 0 0 0 3px transparent;
+}
+
+.swal-btn-confirm {
+  background: rgba(48, 133, 214, 0.5);
+  color: white;
+}
+
+.swal-btn-confirm:hover {
+  background: rgba(48, 133, 214, 0.5);
+}
+
+.swal-btn-confirm:focus {
+  box-shadow: 0 0 0 3px rgba(48, 133, 214, 0.5);
+}
+
+.swal-btn-cancel {
+  background: #d14343;
+  color: white;
+}
+
+.swal-btn-cancel:hover {
+  background: #b33939;
+}
+
+.swal-btn-cancel:focus {
+  box-shadow: 0 0 0 3px rgba(209, 67, 67, 0.5);
+}
+
+.swal-btn:active {
+  transform: scale(0.95);
+}
