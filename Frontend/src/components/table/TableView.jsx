@@ -14,14 +14,15 @@ function TableView({ selectedTable }) {
   });
   const [hasChanges, setHasChanges] = useState(false);
   const [showColumnModal, setShowColumnModal] = useState(false);
+  const [selectedRows, setSelectedRows] = useState([]); // Rows được chọn
   const saveTimeoutRef = useRef(null);
   const notification = useNotification();
   const [importText, setImportText] = useState('');
 
-
   useEffect(() => {
     if (selectedTable) {
       loadTableData(selectedTable.id);
+      setSelectedRows([]); // Reset selection khi đổi table
     }
   }, [selectedTable]);
 
@@ -40,18 +41,18 @@ function TableView({ selectedTable }) {
         }));
       
       // Lấy Rows (Documents)
-      const rowsResponse = await tablesAPI.getAllDocuments(collectionName, 0, 10);
+      const rowsResponse = await tablesAPI.getAllDocuments(collectionName, 0, 100);
       const rawRows = rowsResponse.data.data?.items || [];
       
       const rows = rawRows
-      .filter(row => row._id)
-      .map(row => {
-        const { _id, createdAt, updatedAt, ...filteredRow } = row;
-        return {
-          _rowId: _id,
-          ...filteredRow
-        };
-      });
+        .filter(row => row._id)
+        .map(row => {
+          const { _id, createdAt, updatedAt, ...filteredRow } = row;
+          return {
+            _rowId: _id,
+            ...filteredRow
+          };
+        });
 
       setTableData({
         columns: columns,
@@ -62,6 +63,58 @@ function TableView({ selectedTable }) {
       console.error('Error loading table:', error);
       setTableData({ columns: [], rows: [] });
       notification.error('Lỗi khi tải dữ liệu bảng');
+    }
+  };
+
+  // Toggle chọn/bỏ chọn một row
+  const toggleRowSelection = (rowId) => {
+    setSelectedRows(prev => {
+      if (prev.includes(rowId)) {
+        return prev.filter(id => id !== rowId);
+      } else {
+        return [...prev, rowId];
+      }
+    });
+  };
+
+  // Toggle chọn/bỏ chọn tất cả rows
+  const toggleSelectAll = () => {
+    if (selectedRows.length === tableData.rows.length) {
+      setSelectedRows([]);
+    } else {
+      setSelectedRows(tableData.rows.map(row => row._rowId));
+    }
+  };
+
+  // Xóa nhiều rows cùng lúc
+  const deleteSelectedRows = async () => {
+    if (selectedRows.length === 0) return;
+
+    const confirmed = await notification.confirm({
+      title: 'Bạn có chắc chắn?',
+      text: `Xóa ${selectedRows.length} hàng đã chọn?`,
+      icon: 'warning',
+      confirmButtonText: 'Có, xóa!',
+      cancelButtonText: 'Không, hủy bỏ!'
+    });
+
+    if (!confirmed) {
+      notification.info('Đã hủy xóa');
+      return;
+    }
+
+    try {
+      // Xóa từng row
+      for (const rowId of selectedRows) {
+        await rowsAPI.delete(selectedTable.id, rowId);
+      }
+      
+      notification.success(`Đã xóa ${selectedRows.length} hàng thành công!`);
+      setSelectedRows([]);
+      loadTableData(selectedTable.id);
+    } catch (error) {
+      console.error('Error deleting rows:', error);
+      notification.error('Lỗi khi xóa hàng');
     }
   };
 
@@ -125,10 +178,11 @@ function TableView({ selectedTable }) {
   };
 
   const deleteRow = async (rowId) => {
-  if (!rowId) {
-    notification.error('ID không hợp lệ');
-    return;
+    if (!rowId) {
+      notification.error('ID không hợp lệ');
+      return;
     }
+    
     const confirmed = await notification.confirm({
       title: 'Bạn có chắc chắn?',
       text: 'Bạn sẽ không thể hoàn tác hành động này!',
@@ -153,7 +207,7 @@ function TableView({ selectedTable }) {
 
   const updateCell = (rowId, columnId, value) => {
     const updatedRows = tableData.rows.map(row => 
-    row._rowId === rowId ? { ...row, [columnId]: value } : row
+      row._rowId === rowId ? { ...row, [columnId]: value } : row
     );
     setTableData({ ...tableData, rows: updatedRows });
     setHasChanges(true);
@@ -183,8 +237,7 @@ function TableView({ selectedTable }) {
       notification.error('Lỗi khi lưu dữ liệu');
     }
   };
-    
-  
+
   const handleImportJson = async () => {
     if (!selectedTable) return;
     try {
@@ -199,20 +252,19 @@ function TableView({ selectedTable }) {
     }
   };
 
-    const handleImportText = async () => {
-      if (!selectedTable) return;
-      try {
-        await tablesAPI.importText(selectedTable.id, importText);
-        notification.success('Import text thành công');
-        setImportText('');
-        loadTableData(selectedTable.id);
-      } catch (error) {
-        console.error('Import text error:', error);
-        notification.error('Lỗi khi import text');
-      }
-    };
+  const handleImportText = async () => {
+    if (!selectedTable) return;
+    try {
+      await tablesAPI.importText(selectedTable.id, importText);
+      notification.success('Import text thành công');
+      setImportText('');
+      loadTableData(selectedTable.id);
+    } catch (error) {
+      console.error('Import text error:', error);
+      notification.error('Lỗi khi import text');
+    }
+  };
 
-    
   const saveAllChanges = async () => {
     if (!selectedTable) return;
 
@@ -234,14 +286,33 @@ function TableView({ selectedTable }) {
     }
   };
 
+  const isAllSelected = selectedRows.length > 0 && selectedRows.length === tableData.rows.length;
+  const isSomeSelected = selectedRows.length > 0 && selectedRows.length < tableData.rows.length;
+
   return (
     <>
       {/* Toolbar */}
       <div className="spreadsheet-toolbar">
         <div className="toolbar-left">
-          {hasChanges && (
+          {selectedRows.length > 0 ? (
+            <div className="selection-toolbar">
+              <button 
+                className="selection-count-btn" 
+                onClick={() => setSelectedRows([])}
+                title="Click để bỏ chọn"
+              >
+                {selectedRows.length} selected
+              </button>
+              <button className="toolbar-btn toolbar-btn-danger" onClick={deleteSelectedRows} title="Xóa các hàng đã chọn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
+          ) : hasChanges ? (
             <span className="changes-indicator">● Có thay đổi chưa lưu</span>
-          )}
+          ) : null}
         </div>
         <div className="toolbar-right">
           <button className="toolbar-btn" title="Lọc">
@@ -288,6 +359,19 @@ function TableView({ selectedTable }) {
           <table className="spreadsheet-table">
             <thead>
               <tr>
+                <th className="col-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={isAllSelected}
+                    ref={input => {
+                      if (input) {
+                        input.indeterminate = isSomeSelected;
+                      }
+                    }}
+                    onChange={toggleSelectAll}
+                    className="row-checkbox"
+                  />
+                </th>
                 <th className="col-actions"></th>
                 {tableData.columns.map((column) => (
                   <TableColumn
@@ -322,6 +406,8 @@ function TableView({ selectedTable }) {
                   key={row._rowId}
                   row={row}
                   columns={tableData.columns}
+                  isSelected={selectedRows.includes(row._rowId)}
+                  onToggleSelect={() => toggleRowSelection(row._rowId)}
                   onUpdateCell={updateCell}
                   onDelete={() => deleteRow(row._rowId)}
                 />
@@ -341,6 +427,7 @@ function TableView({ selectedTable }) {
           </button>
         </div>
       </div>
+
       {/* Import Section */}
       <div className="import-section">
         <textarea

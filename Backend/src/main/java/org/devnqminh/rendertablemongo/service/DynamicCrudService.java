@@ -342,11 +342,21 @@ public class DynamicCrudService {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> list = (List<Map<String, Object>>) body;
             createMany(collectionName, list);
+            
+            // Lấy schema mới từ documents vừa insert
+            Map<String, String> newSchema = inferSchemaFromDocuments(collectionName);
+            // Merge với schema cũ
+            updateSchemaWithNewFields(collectionName, newSchema);
+            
             return list.size();
         } else if (body instanceof Map) {
             @SuppressWarnings("unchecked")
             Map<String, Object> one = (Map<String, Object>) body;
             create(collectionName, one);
+            
+            Map<String, String> newSchema = inferSchemaFromDocuments(collectionName);
+            updateSchemaWithNewFields(collectionName, newSchema);
+            
             return 1;
         }
         throw new RuntimeException("Invalid JSON format");
@@ -374,6 +384,81 @@ public class DynamicCrudService {
             rows.add(row);
         }
         createMany(collectionName, rows);
+    
+        Map<String, String> newSchema = inferSchemaFromDocuments(collectionName);
+        updateSchemaWithNewFields(collectionName, newSchema);
+        
         return rows.size();
+    }
+    
+private Map<String, String> inferSchemaFromDocuments(String collectionName) {
+    List<Document> samples = mongoTemplate.find(
+            new Query().limit(100),
+            Document.class,
+            collectionName
+    );
+
+    Map<String, String> schema = new HashMap<>();
+    for (Document doc : samples) {
+        if (Boolean.TRUE.equals(doc.getBoolean("_schema"))) continue;
+        
+        for (Map.Entry<String, Object> entry : doc.entrySet()) {
+            String fieldName = entry.getKey();
+            Object value = entry.getValue();
+
+            if (fieldName.startsWith("_") || "createdAt".equals(fieldName) || "updatedAt".equals(fieldName)) {
+                continue;
+            }
+
+            if (value != null) {
+                String type = getFieldType(value);
+                schema.putIfAbsent(fieldName, type);
+            } else {
+                schema.putIfAbsent(fieldName, "UNKNOWN");
+            }
+        }
+    }
+    return schema;
+}
+
+    private void updateSchemaWithNewFields(String collectionName, Map<String, String> newSchema) {
+        Query schemaQuery = new Query(Criteria.where("_schema").is(true));
+        Document schemaDoc = mongoTemplate.findOne(schemaQuery, Document.class, collectionName);
+        
+        Map<String, String> mergedSchema = new HashMap<>();
+        
+        // Giữ  cũ
+        if (schemaDoc != null && schemaDoc.get("fields") instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, String> oldSchema = (Map<String, String>) schemaDoc.get("fields");
+            mergedSchema.putAll(oldSchema);
+        }
+        
+        mergedSchema.putAll(newSchema);
+        
+        Document updatedSchemaDoc = new Document();
+        updatedSchemaDoc.put("_schema", true);
+        updatedSchemaDoc.put("fields", mergedSchema);
+        
+        if (schemaDoc == null) {
+            mongoTemplate.insert(updatedSchemaDoc, collectionName);
+        } else {
+            Update update = new Update().set("_schema", true).set("fields", mergedSchema);
+            mongoTemplate.updateFirst(schemaQuery, update, collectionName);
+        }
+    }
+    
+    /**
+     * Xác định kiểu dữ liệu từ giá trị
+     */
+    private String getFieldType(Object value) {
+        if (value instanceof String) return "STRING";
+        if (value instanceof Integer || value instanceof Long) return "NUMBER";
+        if (value instanceof Double || value instanceof Float) return "DECIMAL";
+        if (value instanceof Boolean) return "BOOLEAN";
+        if (value instanceof Date) return "DATE";
+        if (value instanceof List) return "ARRAY";
+        if (value instanceof Document || value instanceof Map) return "OBJECT";
+        return "UNKNOWN";
     }
 }
